@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="paper">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QQ聊天记录导出台</title>
+  <link rel="stylesheet" href="./app.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 顶部栏 -->
+    <header class="topbar">
+      <div class="brand-area">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7A2.5 2.5 0 0 1 17.5 16H10l-4 3v-3H6.5A2.5 2.5 0 0 1 4 13.5z"/>
+            <path d="M12 8v5"/>
+            <path d="m9.5 10.5 2.5 2.5 2.5-2.5"/>
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <h1>QQ聊天记录导出台</h1>
+          <div class="status-tag" id="qqStatusTag">
+            <span class="status-dot" id="qqStatusDot"></span>
+            <span id="qqStatusText">正在检测电脑版 QQ 状态…</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="account-picker" id="accountPickerWrap" hidden>
+          <label for="accountSelect" class="sr-only">选择账号</label>
+          <select id="accountSelect" class="select-compact"></select>
+        </div>
+
+        <button type="button" class="btn-ghost" id="btnRefresh" title="重新检测电脑版 QQ 并刷新群聊与好友清单">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+          <span>刷新列表</span>
+        </button>
+
+        <button type="button" class="btn-ghost" id="btnCacheInfo" title="查看或清理本地临时解密数据库缓存">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>
+          <span id="cacheBtnLabel">临时缓存</span>
+        </button>
+
+        <button type="button" class="btn-ghost btn-icon-only" id="btnTheme" title="切换浅色 / 深色外观" aria-label="切换浅色 / 深色外观">
+          <svg id="iconMoon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          <svg id="iconSun" hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- 异常提醒条（仅在未登录 QQ 或发生报错时出现） -->
+    <div class="alert-banner" id="globalBanner" hidden>
+      <div class="alert-text" id="globalBannerText"></div>
+      <button type="button" class="btn-inline" id="btnBannerRetry">重新检测</button>
+    </div>
+
+    <!-- 主工作区：左会话目录 + 右导出配置与成果台 -->
+    <main class="workspace-grid">
+      <!-- 左栏：会话检索册 -->
+      <section class="ledger-pane" aria-label="会话目录">
+        <div class="pane-head">
+          <div class="index-tabs" role="tablist">
+            <button type="button" class="index-tab active" role="tab" data-tab="group" aria-selected="true">
+              <span>群聊</span>
+              <em class="tab-count" id="tabCountGroup">0</em>
+            </button>
+            <button type="button" class="index-tab" role="tab" data-tab="c2c" aria-selected="false">
+              <span>私聊</span>
+              <em class="tab-count" id="tabCountC2c">0</em>
+            </button>
+            <button type="button" class="index-tab" role="tab" data-tab="history" aria-selected="false">
+              <span>导出记录</span>
+              <em class="tab-count" id="tabCountHistory">0</em>
+            </button>
+          </div>
+        </div>
+
+        <!-- 搜索与批量勾选工具栏 -->
+        <div class="ledger-toolbar" id="ledgerToolbar">
+          <div class="search-box">
+            <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input id="searchInput" type="search" placeholder="搜索群名、备注或群号…" autocomplete="off" />
+            <button type="button" class="search-clear" id="btnClearSearch" hidden aria-label="清空搜索">×</button>
+          </div>
+          <div class="toolbar-quick">
+            <button type="button" class="btn-text" id="btnSelectVisible">全选当前</button>
+            <button type="button" class="btn-text" id="btnUnselectVisible">取消当前</button>
+            <button type="button" class="btn-text" id="btnOnlySelected">仅看已选</button>
+          </div>
+        </div>
+
+        <!-- 会话列表区（含四态：加载 / 空 / 错误 / 正常） -->
+        <div class="ledger-body" id="ledgerBody">
+          <div class="state-box" id="ledgerLoading">
+            <div class="spinner"></div>
+            <p class="state-title">正在读取本机群聊与好友清单…</p>
+            <p class="state-sub">仅读取轻量的群资料与联系人目录，不改动原 QQ 数据。</p>
+          </div>
+
+          <div class="state-box" id="ledgerEmpty" hidden>
+            <p class="state-title" id="ledgerEmptyTitle">没有匹配的会话</p>
+            <p class="state-sub" id="ledgerEmptySub">可以换个关键词搜索，或点击右上角刷新列表。</p>
+            <button type="button" class="btn-secondary" id="btnLedgerEmptyAction" hidden>清空搜索词</button>
+          </div>
+
+          <div class="chat-list" id="chatList" hidden></div>
+
+          <div class="load-more-wrap" id="loadMoreWrap" hidden>
+            <button type="button" class="btn-secondary" id="btnLoadMore">显示更多联系人</button>
+          </div>
+
+          <!-- 导出历史面板 -->
+          <div class="history-list" id="historyList" hidden></div>
+        </div>
+      </section>
+
+      <!-- 右栏：装订与导出台 -->
+      <aside class="bench-pane" aria-label="导出配置与进度">
+        <div class="bench-scroll">
+          <!-- 区块 1：已选会话 -->
+          <div class="bench-section">
+            <div class="section-head">
+              <h2>已选会话 <span class="count-pill" id="selectedCountBadge">0</span></h2>
+              <button type="button" class="btn-text" id="btnClearSelection" hidden>清空已选</button>
+            </div>
+            <div class="selected-chips" id="selectedChips">
+              <div class="selected-placeholder">请在左侧勾选要导出的群聊或私聊好友</div>
+            </div>
+          </div>
+
+          <!-- 区块 2：导出范围 -->
+          <div class="bench-section">
+            <div class="section-head">
+              <h2>导出范围</h2>
+            </div>
+            <div class="seg-track" id="scopeTrack">
+              <button type="button" class="seg-btn active" data-scope="all">全部历史</button>
+              <button type="button" class="seg-btn" data-scope="recent">最近条数</button>
+              <button type="button" class="seg-btn" data-scope="date">按日期段</button>
+            </div>
+
+            <div class="scope-panel" id="scopeRecentPanel" hidden>
+              <div class="recent-row">
+                <label for="limitInput">每个会话导出最近</label>
+                <input id="limitInput" type="number" min="1" max="500000" value="200" class="input-num" />
+                <span>条消息</span>
+              </div>
+              <div class="preset-row">
+                <button type="button" class="chip-preset" data-limit="100">100 条</button>
+                <button type="button" class="chip-preset active" data-limit="200">200 条</button>
+                <button type="button" class="chip-preset" data-limit="500">500 条</button>
+                <button type="button" class="chip-preset" data-limit="1000">1000 条</button>
+              </div>
+            </div>
+
+            <div class="scope-panel" id="scopeDatePanel" hidden>
+              <div class="date-row">
+                <div class="field-mini">
+                  <label for="startDate">开始日期</label>
+                  <input id="startDate" type="date" class="input-date" />
+                </div>
+                <span class="date-sep">至</span>
+                <div class="field-mini">
+                  <label for="endDate">结束日期</label>
+                  <input id="endDate" type="date" class="input-date" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 区块 3：输出格式与媒体 -->
+          <div class="bench-section">
+            <div class="section-head">
+              <h2>输出格式</h2>
+            </div>
+            <div class="format-grid">
+              <label class="format-card checked">
+                <input type="checkbox" id="fmtJson" value="json" checked />
+                <span class="fmt-title">JSON 数据</span>
+                <span class="fmt-desc">完整结构，适合统计或喂给 AI</span>
+              </label>
+              <label class="format-card checked">
+                <input type="checkbox" id="fmtTxt" value="txt" checked />
+                <span class="fmt-title">TXT 纯文本</span>
+                <span class="fmt-desc">轻量纯文本，记事本直接翻看</span>
+              </label>
+              <label class="format-card checked">
+                <input type="checkbox" id="fmtHtml" value="html" checked />
+                <span class="fmt-title">美化版 HTML</span>
+                <span class="fmt-desc">气泡排版，支持搜索与离线看图</span>
+              </label>
+            </div>
+
+            <div class="option-list">
+              <label class="check-row">
+                <input type="checkbox" id="optMedia" checked />
+                <div>
+                  <span class="check-title">同步打包本地缓存的图片与语音</span>
+                  <span class="check-desc">复制到导出目录的 media 文件夹，HTML 离线即可直接预览图片</span>
+                </div>
+              </label>
+              <label class="check-row">
+                <input type="checkbox" id="optWithId" checked />
+                <div>
+                  <span class="check-title">文件名附带群号 / QQ 号</span>
+                  <span class="check-desc">避免重名群或同名好友互相覆盖</span>
+                </div>
+              </label>
+              <label class="check-row">
+                <input type="checkbox" id="optForceSync" />
+                <div>
+                  <span class="check-title">强制重新同步最新消息库</span>
+                  <span class="check-desc">开启后立刻重解密主库以拉取刚收到的消息；默认 10 分钟内连续导出其他群直接复用缓存（秒出）</span>
+                </div>
+              </label>
+              <label class="check-row">
+                <input type="checkbox" id="optCleanAfter" />
+                <div>
+                  <span class="check-title">导出后自动清理临时解密库</span>
+                  <span class="check-desc">立刻释放约 6 GB 硬盘空间；关闭时连续导多个群无需重复解密</span>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <!-- 区块 4：保存位置 -->
+          <div class="bench-section">
+            <div class="section-head">
+              <h2>保存位置</h2>
+              <button type="button" class="btn-text" id="btnOpenOutDir">打开目录</button>
+            </div>
+            <div class="path-row">
+              <input id="outputDirInput" type="text" class="input-path" placeholder="例如 C:\Users\你的用户名\Documents\QQChatExports" />
+              <button type="button" class="btn-secondary" id="btnPickDir">浏览</button>
+            </div>
+          </div>
+
+          <!-- 进度与成果反馈卡片（视口内即时呈现） -->
+          <div class="progress-card" id="progressCard" hidden>
+            <div class="progress-head">
+              <span class="progress-title" id="progressTitle">准备中…</span>
+              <span class="progress-pct" id="progressPct">0%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="progressFill" style="width:0%"></div>
+            </div>
+            <div class="progress-logs" id="progressLogs"></div>
+          </div>
+
+          <div class="result-card" id="resultCard" hidden>
+            <div class="result-head">
+              <div class="result-badge">导出完成</div>
+              <span class="result-summary" id="resultSummary"></span>
+            </div>
+            <div class="result-items" id="resultItems"></div>
+            <div class="result-actions">
+              <button type="button" class="btn-secondary" id="btnResultOpenDir">打开导出文件夹</button>
+              <button type="button" class="btn-secondary" id="btnResultOpenHtml" hidden>打开 HTML 聊天页</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 底部固定主操作栏 -->
+        <div class="bench-footer">
+          <button type="button" class="btn-primary" id="btnStartExport" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+            <span id="btnStartExportLabel">开始导出聊天记录</span>
+          </button>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- 缓存管理弹窗 -->
+  <div class="modal-backdrop" id="cacheModal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="cacheModalTitle">
+      <div class="modal-head">
+        <h3 id="cacheModalTitle">本地临时解密缓存</h3>
+        <button type="button" class="btn-close" id="btnCloseCacheModal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">为了避免每次勾选新群都重复解密整个消息库，工具会把解密后的只读副本暂存在本工程内部目录。导出全部完成后，可随时在这里一键清理以回收硬盘空间。</p>
+        <div class="cache-stat-grid" id="cacheStatGrid">
+          <div><span class="stat-k">当前占用</span><strong class="stat-v" id="cacheSizeVal">0 MB</strong></div>
+          <div><span class="stat-k">上次同步</span><strong class="stat-v" id="cacheSyncVal">尚未同步</strong></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn-secondary" id="btnCancelCacheModal">关闭</button>
+        <button type="button" class="btn-danger" id="btnClearCacheNow">清空全部临时缓存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 视口内轻提示浮层 -->
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

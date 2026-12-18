@@ -1,0 +1,29 @@
+# Python virtualenvs & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Local user data, decrypted QQ databases & private settings (NEVER commit)
+_decrypted_cache/
+workbench_user_settings.json
+*.db
+*.db-wal
+*.db-shm
+*.bak
+*.log
+*.tmp
+
+# Local personal desktop host artifacts (not part of open-source build)
+QQ聊天记录导出台.exe
+QQ聊天记录导出台.lnk
+workbench_app.json
+
+# Packaging outputs
+build/
+dist/
+*.spec
+release_artifacts/
+scratch/

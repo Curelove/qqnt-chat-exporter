@@ -1,0 +1,152 @@
+name: Release Windows Portable Package
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to build and release (e.g. v1.0.0-beta.1)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release tag and version
+        id: meta
+        shell: pwsh
+        run: |
+          $tag = "${{ inputs.tag }}"
+          if ([string]::IsNullOrWhiteSpace($tag)) {
+            $tag = "${{ github.ref_name }}"
+          }
+          if (-not $tag.StartsWith("v")) {
+            $verRaw = (Get-Content -Raw -Path "VERSION").Trim()
+            $tag = "v$verRaw"
+          }
+          $ver = $tag.Substring(1)
+          $fileVer = (Get-Content -Raw -Path "VERSION").Trim()
+          if ($fileVer -ne $ver) {
+            throw "VERSION file ($fileVer) does not match tag ($tag)"
+          }
+          $isPre = if ($ver.Contains("-")) { "true" } else { "false" }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "prerelease=$isPre" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Resolved tag=$tag version=$ver prerelease=$isPre"
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install dependencies and PyInstaller
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Run unit tests
+        shell: pwsh
+        run: |
+          python -X utf8 -m unittest discover -s tests -v
+
+      - name: Build Windows portable bundle with PyInstaller
+        shell: pwsh
+        run: |
+          pyinstaller `
+            --noconfirm `
+            --clean `
+            --onedir `
+            --windowed `
+            --icon qq_chat_exporter.ico `
+            --name QQChatExporter `
+            --paths backend `
+            --add-data "frontend;frontend" `
+            --add-data "VERSION;." `
+            --add-data "qq_chat_exporter.ico;." `
+            --add-data "LICENSE;." `
+            --add-data "THIRD_PARTY_NOTICES.md;." `
+            --hidden-import element_pb2 `
+            --hidden-import emojis `
+            --hidden-import qqnt_crypto `
+            --hidden-import qqnt_exporter `
+            --hidden-import server `
+            --hidden-import webview `
+            --hidden-import webview.platforms.edgechromium `
+            --hidden-import webview.platforms.winforms `
+            run_app.py
+
+          Copy-Item "使用说明.md" "dist\QQChatExporter\使用说明.md" -Force
+          New-Item -ItemType Directory -Force -Path "release_artifacts" | Out-Null
+
+          $ver = "${{ steps.meta.outputs.version }}"
+          $versionedZip = "release_artifacts\QQChatExporter-v$ver-win-x64.zip"
+          $fixedZip = "release_artifacts\QQChatExporter-win-x64.zip"
+
+          Compress-Archive -Path "dist\QQChatExporter\*" -DestinationPath $versionedZip -Force
+          Copy-Item $versionedZip $fixedZip -Force
+
+          $hashes = @()
+          foreach ($f in @($versionedZip, $fixedZip)) {
+            $h = (Get-FileHash -Algorithm SHA256 -Path $f).Hash.ToLowerInvariant()
+            $name = Split-Path -Leaf $f
+            $hashes += "$h  $name"
+          }
+          [System.IO.File]::WriteAllText(
+            (Join-Path (Get-Location) "release_artifacts\SHA256SUMS.txt"),
+            ($hashes -join "`n") + "`n",
+            [System.Text.UTF8Encoding]::new($false)
+          )
+          Get-ChildItem "release_artifacts" | Format-Table Name, Length -AutoSize
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $isPre = "${{ steps.meta.outputs.prerelease }}"
+          $notesFile = "docs/releases/$tag.md"
+          $title = if ($isPre -eq "true") { "$tag (Beta 预发布版)" } else { "$tag" }
+
+          $assets = @(
+            "release_artifacts/QQChatExporter-v${{ steps.meta.outputs.version }}-win-x64.zip",
+            "release_artifacts/QQChatExporter-win-x64.zip",
+            "release_artifacts/SHA256SUMS.txt"
+          )
+
+          $exists = $false
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) { $exists = $true }
+
+          if ($exists) {
+            $editArgs = @("release", "edit", $tag, "--title", $title, "--draft=false")
+            if (Test-Path $notesFile) { $editArgs += @("--notes-file", $notesFile) }
+            if ($isPre -eq "true") { $editArgs += @("--prerelease=true", "--latest=false") }
+            else { $editArgs += @("--prerelease=false", "--latest=true") }
+            & gh @editArgs
+            if ($LASTEXITCODE -ne 0) { throw "gh release edit failed" }
+            & gh release upload $tag @assets --clobber
+            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
+          } else {
+            $createArgs = @("release", "create", $tag) + $assets + @("--title", $title, "--verify-tag")
+            if (Test-Path $notesFile) { $createArgs += @("--notes-file", $notesFile) }
+            else { $createArgs += @("--generate-notes") }
+            if ($isPre -eq "true") { $createArgs += @("--prerelease") }
+            else { $createArgs += @("--latest") }
+            & gh @createArgs
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
+          }
