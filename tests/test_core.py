@@ -139,7 +139,16 @@ class TestQQNTExporterCore(unittest.TestCase):
             # 2. 构建 profile_info.db
             pconn = sqlite3.connect(str(cache_dir / "profile_info.db"))
             pconn.execute('CREATE TABLE profile_info_v6 ("1000" TEXT, "1002" INTEGER, "20002" TEXT, "20009" TEXT, "20011" TEXT, "20072" BLOB)')
-            pconn.execute('INSERT INTO profile_info_v6 VALUES ("u_alice", 10001, "Alice", "阿林", "周末出门", NULL)')
+            pconn.execute('CREATE TABLE buddy_list ("1000" TEXT PRIMARY KEY, "1001" TEXT, "1002" INTEGER, "25007" INTEGER)')
+            pconn.execute('CREATE TABLE user_tab_table ("1000" TEXT PRIMARY KEY, "49572" BLOB)')
+            pconn.execute('INSERT INTO profile_info_v6 VALUES ("u_alice", 10001, "Alice", "阿林", "周末出门", X\'01\')')
+            # 群成员资料缓存（非好友，不应进入私聊联系人列表）
+            pconn.execute('INSERT INTO profile_info_v6 VALUES ("u_bob", 10002, "山风", "", "", NULL)')
+            # 当前登录账号自身（不应进入私聊联系人列表）
+            pconn.execute('INSERT INTO profile_info_v6 VALUES ("u_me", 19999, "我自己", "", "", X\'01\')')
+            pconn.execute('INSERT INTO buddy_list VALUES ("u_alice", "", 10001, NULL)')
+            pconn.execute('INSERT INTO buddy_list VALUES ("u_me", "", 19999, NULL)')
+            pconn.execute('INSERT INTO user_tab_table VALUES ("u_me", NULL)')
             pconn.commit()
             pconn.close()
 
@@ -176,9 +185,12 @@ class TestQQNTExporterCore(unittest.TestCase):
             mconn.commit()
             mconn.close()
 
-            cat = load_catalog_from_decrypted(cache_dir)
+            cat = load_catalog_from_decrypted(cache_dir, account_qq="19999")
             self.assertEqual(cat["group_count"], 1)
             self.assertEqual(cat["groups"][0]["name"], "周末露营互助群")
+            self.assertEqual(cat["contact_count"], 1)
+            self.assertEqual(cat["contacts"][0]["id"], "10001")
+            self.assertEqual(cat["contacts"][0]["display_name"], "阿林")
 
             summary = export_conversations(
                 account_qq="10002",

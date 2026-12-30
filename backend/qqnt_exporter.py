@@ -374,7 +374,7 @@ class MediaCacheResolver:
 
 # ── 目录信息读取（群列表 + 好友列表 + 群成员映射） ────────────────────────────
 
-def load_catalog_from_decrypted(cache_dir: Path) -> dict:
+def load_catalog_from_decrypted(cache_dir: Path, account_qq: str | None = None) -> dict:
     """
     快速读取已解密的 group_info.db 与 profile_info.db，返回可供界面搜索勾选的群列表与联系人列表。
     """
@@ -419,6 +419,25 @@ def load_catalog_from_decrypted(cache_dir: Path) -> dict:
         try:
             cols = {r[1] for r in conn.execute('PRAGMA table_info("profile_info_v6")').fetchall()}
             has_rel = "20072" in cols
+            tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+
+            # profile_info_v6 会缓存所有群成员资料，只有好友（buddy_list）或带 relation 标记（20072）的才是私聊联系人
+            friend_uids: set[str] = set()
+            friend_qqs: set[str] = set()
+            if "buddy_list" in tables:
+                for r in conn.execute('SELECT "1000", "1002" FROM "buddy_list"').fetchall():
+                    if r[0]:
+                        friend_uids.add(str(r[0]).strip())
+                    if r[1]:
+                        friend_qqs.add(str(r[1]).strip())
+
+            self_uid = ""
+            self_qq = str(account_qq or "").strip()
+            if "user_tab_table" in tables:
+                row = conn.execute('SELECT "1000" FROM "user_tab_table" LIMIT 1').fetchone()
+                if row and row[0]:
+                    self_uid = str(row[0]).strip()
+
             # 筛选有 QQ 号的联系人（有备注的靠前，其次有昵称）
             sql = (
                 'SELECT "1000", "1002", "20002", "20009", "20011"'
@@ -429,13 +448,17 @@ def load_catalog_from_decrypted(cache_dir: Path) -> dict:
             for row in conn.execute(sql).fetchall():
                 uid = str(row[0] or "").strip()
                 qq_num = str(row[1] or "").strip()
+                rel = row[5] if has_rel else None
                 if not qq_num or qq_num in seen_qq:
+                    continue
+                if uid not in friend_uids and qq_num not in friend_qqs and rel is None:
+                    continue
+                if (self_uid and uid == self_uid) or (self_qq and qq_num == self_qq):
                     continue
                 seen_qq.add(qq_num)
                 nickname = str(row[2] or "").strip()
                 remark = str(row[3] or "").strip()
                 signature = str(row[4] or "").strip()
-                # relation 字段存在且非空通常表示好友或近期私聊对象；不过这里全保留但优先排序有备注者
                 contacts.append(
                     {
                         "id": qq_num,

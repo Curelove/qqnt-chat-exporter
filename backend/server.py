@@ -311,7 +311,7 @@ class WorkbenchState:
                 meta["catalog_synced_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                 meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
 
-        catalog = load_catalog_from_decrypted(cache_dir)
+        catalog = load_catalog_from_decrypted(cache_dir, account_qq=qq)
         catalog["ok"] = True
         catalog["qq"] = qq
         catalog["synced_at"] = meta.get("catalog_synced_at", "")
